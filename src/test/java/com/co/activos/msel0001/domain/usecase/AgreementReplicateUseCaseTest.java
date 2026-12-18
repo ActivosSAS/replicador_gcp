@@ -26,6 +26,9 @@ class AgreementReplicateUseCaseTest {
     @Mock
     private TagRemovalService tagRemovalService;
 
+    @Mock
+    private ReferralActivationService referralActivationService;
+
     private Gson gson;
 
     private static final String activeJson = "{\n" +
@@ -49,7 +52,7 @@ class AgreementReplicateUseCaseTest {
     @BeforeEach
     void setUp() {
         gson = new Gson();
-        useCase = new AgreementReplicateUseCase(gson, agreementGateway, tagRemovalService);
+        useCase = new AgreementReplicateUseCase(gson, agreementGateway, tagRemovalService, referralActivationService);
     }
 
     @Test
@@ -112,5 +115,42 @@ class AgreementReplicateUseCaseTest {
 
         verify(agreementGateway, times(1)).saveAgreement(any());
         verifyNoInteractions(tagRemovalService);
+    }
+
+    @Test
+    @DisplayName("contrato activo notifica la activacion de referido con la requisicion del payload")
+    void notifies_referral_activation_when_active() {
+        String json = "{\"agreementId\": \"a1\", \"status\": \"ACTIVO\", \"requisitionNumber\": \"R-9\"}";
+        User info = User.builder().id("user1").informationToReplicate(json).build();
+        when(agreementGateway.findByUserIdAndAgreementId("user1", "a1")).thenReturn(null);
+
+        useCase.replicate(info);
+
+        verify(referralActivationService).onAgreementActive("user1", "a1", "R-9");
+        verify(referralActivationService, never()).onAgreementNotActive(any(), any());
+    }
+
+    @Test
+    @DisplayName("contrato inactivo notifica la desactivacion de referido")
+    void notifies_referral_deactivation_when_not_active() {
+        User info = User.builder().id("user1").informationToReplicate(inactiveJson).build();
+        when(agreementGateway.findByUserIdAndAgreementId("user1", "a1")).thenReturn(null);
+
+        useCase.replicate(info);
+
+        verify(referralActivationService).onAgreementNotActive("user1", "a1");
+        verify(referralActivationService, never()).onAgreementActive(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("sin cambios no se toca el flujo de referidos")
+    void referral_untouched_when_unchanged() {
+        User info = User.builder().id("user1").informationToReplicate(activeJson).build();
+        Agreement existing = Agreement.builder().id("id1").agreementId("a1").status("ACTIVO").userId("user1").build();
+        when(agreementGateway.findByUserIdAndAgreementId("user1", "a1")).thenReturn(existing);
+
+        useCase.replicate(info);
+
+        verifyNoInteractions(referralActivationService);
     }
 }

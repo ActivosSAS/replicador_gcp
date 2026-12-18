@@ -7,6 +7,8 @@ import com.co.activos.msel0001.domain.model.reclutador.user.User;
 import com.co.activos.msel0001.domain.model.strategy.ReplicateType;
 import com.co.activos.msel0001.domain.model.strategy.StrategyReplication;
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class AgreementReplicateUseCase implements StrategyReplication {
     private final Gson gson;
     private final AgreementGateway agreementGateway;
     private final TagRemovalService tagRemovalService;
+    private final ReferralActivationService referralActivationService;
 
     @Override
     public void replicate(User information) {
@@ -50,6 +53,21 @@ public class AgreementReplicateUseCase implements StrategyReplication {
 
         if (isActiveStatus(agreementToSave.getStatus())) {
             tagRemovalService.remove(agreementToSave.getUserId(), EXTRABAJADOR_TAG_ID);
+            referralActivationService.onAgreementActive(agreementToSave.getUserId(),
+                    agreementToSave.getAgreementId(), extractRequisitionNumber(information));
+        } else {
+            referralActivationService.onAgreementNotActive(agreementToSave.getUserId(), agreementToSave.getAgreementId());
+        }
+    }
+
+    // Optional field: Agreement does not model it, so read it from the raw payload when Oracle sends it.
+    private String extractRequisitionNumber(User information) {
+        try {
+            JsonObject json = gson.fromJson(information.getInformationToReplicate(), JsonObject.class);
+            JsonElement value = json == null ? null : json.get("requisitionNumber");
+            return value == null || value.isJsonNull() ? null : value.getAsString();
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
